@@ -1,0 +1,23 @@
+# data: never commit videos, clips or raw model answers
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.zip
+*.jsonl
+data/*
+!data/README.md
+video_clips/
+clips/
+persons/
+
+# Python / Jupyter
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# system
+.DS_Store
+Thumbs.db
