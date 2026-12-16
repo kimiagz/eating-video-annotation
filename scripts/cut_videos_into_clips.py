@@ -1,31 +1,12 @@
-#!/usr/bin/env python3
 """
-Cut the eating videos into person clips of fixed length (done once, offline).
+Cut the eating videos into 2-second clips, separately for the left and right person.
 
-For every video:
-  1. Split it into the two people: the left and the right camera view are cropped into two
-     separate videos (no audio). The original is read once and both crops are written at the
-     same time, with a keyframe every second.
-  2. Cut each person video into clips of CLIP_S seconds; a new clip starts every STEP_S seconds
-     (default: 2-second clips, a new one every second = 1 second of overlap).
-     Because there is a keyframe at every whole second, the clips are cut without re-encoding
-     and start exactly at whole seconds.
-  3. Write clip_index.csv: one row per clip with its name, video, person, start and end time
-     in the original video, and its real duration.
+Clip names keep the video, the person and the time in the original video,
+e.g. AI66-FA98-2-noaudio_left_0013s-0015s.mp4. clip_index.csv lists all clips.
 
-File names say everything:
-    clips/<video>/<person>/<video>_<person>_<start>s-<end>s.mp4
-    e.g. clips/AI66 FA98 2_noaudio/left/AI66-FA98-2-noaudio_left_0013s-0015s.mp4
-         = left person of video "AI66 FA98 2_noaudio", from second 13 to second 15.
-So any label given to a clip can be mapped back to the time in the original video.
+Needs Python 3.8+ and FFmpeg.
 
-Requirements: Python 3.8+ and FFmpeg (ffmpeg and ffprobe on the PATH). No other packages.
-
-Usage:
-    python cut_videos_into_clips.py --input <folder or .zip with the videos> --output <folder>
-    python cut_videos_into_clips.py --input muted.zip --output video_clips --clip 2 --step 1
-
-Running it again skips the videos that are already done.
+    python cut_videos_into_clips.py --input muted.zip --output video_clips
 """
 import argparse
 import csv
@@ -40,8 +21,7 @@ import zipfile
 
 VIDEO_EXT = (".mp4", ".mov", ".avi", ".mkv")
 
-# Where each person is in the picture, by video size "WIDTHxHEIGHT". Box = (x, y, width, height) in pixels.
-# In the in-person recordings (1920x1080) the two camera views are side by side in the top half.
+# left / right camera view: (x, y, width, height)
 LAYOUTS = {
     "1920x1080": {"left": (0, 0, 960, 540), "right": (960, 0, 960, 540)},
 }
@@ -70,12 +50,10 @@ def video_id(path):
 
 
 def clean_name(vid):
-    # "AI66 FA98 2_noaudio" -> "AI66-FA98-2-noaudio" (no spaces in file names)
     return re.sub(r"[^A-Za-z0-9]+", "-", vid).strip("-")
 
 
 def make_person_videos(src, vid, boxes, persons, person_dir, crf):
-    """Read the video once and write one cropped video per person, with a keyframe every second."""
     targets = {p: os.path.join(person_dir, f"{vid}__{p}.mp4") for p in persons}
     todo = [p for p in persons if not os.path.exists(targets[p])]
     if not todo:
@@ -94,7 +72,6 @@ def make_person_videos(src, vid, boxes, persons, person_dir, crf):
 
 
 def cut_clips(person_video, vid, person, folder, clip_s, step_s):
-    """Cut one person video into clips of clip_s seconds, a new one every step_s seconds."""
     done_flag = os.path.join(folder, "_index.csv")
     if os.path.exists(done_flag):
         with open(done_flag, newline="") as f:
@@ -103,8 +80,7 @@ def cut_clips(person_video, vid, person, folder, clip_s, step_s):
         shutil.rmtree(folder)
     os.makedirs(folder)
 
-    # With overlap, the clips are made in clip_s/step_s passes, each starting step_s seconds later:
-    # pass 0 gives 0-2, 2-4, 4-6 ...; pass 1 gives 1-3, 3-5, 5-7 ... (for clip 2 s, step 1 s).
+    # with overlap: one pass starting at 0 s, one at 1 s, then sorted by start time
     pieces = []
     for j in range(clip_s // step_s):
         offset = j * step_s
@@ -120,7 +96,7 @@ def cut_clips(person_video, vid, person, folder, clip_s, step_s):
     rows = []
     for k, (start, path) in enumerate(sorted(pieces), start=1):
         dur = duration(path)
-        if dur < clip_s - 0.1:          # the last bit of the video, shorter than one clip: not used
+        if dur < clip_s - 0.1:
             continue
         name = f"{clean_name(vid)}_{person}_{start:04d}s-{start + clip_s:04d}s"
         final = os.path.join(folder, name + ".mp4")
@@ -137,7 +113,6 @@ def cut_clips(person_video, vid, person, folder, clip_s, step_s):
 
 
 def list_videos(inp, workdir):
-    """Return the video files: from a folder, or extracted one by one from a zip."""
     if os.path.isdir(inp):
         return sorted(os.path.join(inp, f) for f in os.listdir(inp) if f.lower().endswith(VIDEO_EXT))
     out = []
